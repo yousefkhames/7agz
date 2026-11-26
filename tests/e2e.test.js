@@ -1,6 +1,7 @@
 // Real-browser tests: headless Chrome driven over CDP against the static files. Run: node tests/e2e.test.js
 const assert = require('node:assert/strict');
 const { serve, launch } = require('./cdp.js');
+const Core = require('../core.js');
 const NOW = new Date(2026, 10, 26, 8, 0).getTime();
 const URL0 = process.env.E2E_URL || 'http://localhost:8765/';
 let pass = 0;
@@ -67,6 +68,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const st = await ls('7agz.v1'); const bk = st.bookings.find((x) => x.clientName === 'Test Client');
     const ics = await b.eval('Core.toICS(' + JSON.stringify(st) + ',' + JSON.stringify(bk) + ',"en")');
     assert.match(ics, /BEGIN:VEVENT/);
+  });
+
+  await step('ticket copy button copies the confirmation and confirms with a toast', async () => {
+    await b.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+    await b.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await b.click('.slot');
+    await b.type('#f-name', 'Copy Client'); await b.type('#f-phone', '01033334444'); await b.click('[data-act=submit]');
+    await b.waitFor("document.querySelector('.ticket')");
+    await b.click('[data-act=copy]');
+    await b.waitFor("document.querySelector('#toast span')");
+    assert.match(await b.eval("document.querySelector('#toast').textContent"), /اتنسخ/);
+    const clip = await b.eval('navigator.clipboard.readText()');
+    const st = await ls('7agz.v1'); const bk = st.bookings.find((x) => x.clientName === 'Copy Client');
+    assert.equal(clip, Core.messageFor(st, bk, 'confirm', 'ar'));
+    const hasPrint = await b.eval("[...document.styleSheets].some(s=>{try{return [...s.cssRules].some(r=>r.type===4&&r.conditionText==='print'&&r.cssText.includes('.stack'))}catch(e){return false}})");
+    assert.ok(hasPrint, 'print stylesheet must hide the action stack');
+    await b.click('[data-act=again]');
   });
 
   await step('language toggle switches to English LTR', async () => {
@@ -188,6 +206,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await b.waitFor("document.querySelector('.ticket')");
     reqHref = await b.eval("document.querySelector('a.wa').href"); assert.ok(reqHref.startsWith('https://wa.me/'));
     assert.match(decodeURIComponent(reqHref), /7AGZ:/);
+    assert.ok(await b.eval("document.querySelector('[data-act=copy]')"), 'request ticket must offer a copy button');
     assert.ok(!(await ls('7agz.v1')).bookings.some((x) => x.clientName === 'Link Customer'), 'request must not be stored as booking on customer device');
   });
 

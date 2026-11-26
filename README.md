@@ -25,7 +25,7 @@ Small shops lose money to empty chairs. 7agz gives a salon, barber or clinic a c
 **Booking**
 - Pick one or more services, a person (or "anyone free"), a day and a time. Slots respect opening hours, an optional daily break, closed dates, days off, each person's skills, service length, minimum notice and how far ahead people may book.
 - Double-booking is blocked per person. Cancelled and no-show bookings free the slot.
-- A ticket screen with the confirmation message ready for WhatsApp, and an `.ics` file for the client's calendar.
+- A ticket screen with the confirmation message ready for WhatsApp, a copy button that puts the exact message on the clipboard, and an `.ics` file for the client's calendar. The ticket prints cleanly on its own.
 
 **No-show reduction**
 - *Reminder queue*: bookings inside your reminder window (default 24 h) with no reminder yet. One tap opens WhatsApp with the message filled in, and marks it sent.

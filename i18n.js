@@ -16,6 +16,7 @@
     requestedNote: ['ابعت الرسالة دي على واتساب للمحل. الحجز يتأكد لما صاحب المحل يردّ عليك.', 'Send this message to the shop on WhatsApp. The booking is confirmed once the owner replies.'],
     bookedNote: ['الحجز اتسجل. ابعت التأكيد للعميل على واتساب.', 'Booking saved. Send the confirmation to the client on WhatsApp.'],
     sendWa: ['ابعت على واتساب', 'Send on WhatsApp'], addCal: ['أضف للتقويم', 'Add to calendar'], bookAnother: ['حجز تاني', 'Book another'],
+    copyMsg: ['انسخ الرسالة', 'Copy message'],
     depositNote: ['العميل ده عنده غياب سابق. اطلب عربون:', 'This client has past no-shows. Ask for a deposit:'],
     today: ['النهاردة', 'Today'], calendar: ['الجدول', 'Calendar'], inbox: ['التذكيرات', 'Reminders'], clients: ['العملاء', 'Clients'], setup: ['الإعدادات', 'Setup'],
     services: ['الخدمات', 'Services'], team: ['الفريق', 'Team'], settings: ['الهوية والبيانات', 'Brand and data'],

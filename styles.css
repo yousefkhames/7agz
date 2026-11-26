@@ -153,4 +153,9 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
 .pin-card { max-width: 340px; margin: 60px auto; text-align: center; }
 .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem; word-break: break-all; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .btn:hover, .btn:active { transform: none; } }
-@media print { .top, .nav, .dock { display: none; } }
+@media print {
+  .top, .nav, .dock, .stack, .banner, .foot, .skip, #toast, .scrim { display: none !important; }
+  body { background: #fff; }
+  .wrap { padding: 0; max-width: none; }
+  .ticket { box-shadow: none; margin: 0; break-inside: avoid; }
+}

@@ -161,7 +161,7 @@
       const r = d.request;
       h += '<div class="ticket"><span class="stamp" style="color:var(--warn);border-color:var(--warn)">' + t('requested') + '</span><div class="big">' + esc(r.dateTxt) + '</div><div class="time">' + N(r.start) + '</div><div>' + esc(svcNames(r.serviceIds)) + '</div><div class="hint">' + money(r.price) + '</div><hr>' +
         '<p class="hint">' + t('requestedNote') + '</p><div class="msgbox" dir="auto">' + esc(r.text) + '</div></div>';
-      h += '<div class="stack" style="margin-top:14px"><a class="btn wa" style="width:100%" target="_blank" rel="noopener" href="' + esc(C.waLink(S.settings.phone, r.text)) + '">' + t('sendWa') + '</a><button class="btn" style="width:100%" data-act="again">' + t('bookAnother') + '</button></div>';
+      h += '<div class="stack" style="margin-top:14px"><a class="btn wa" style="width:100%" target="_blank" rel="noopener" href="' + esc(C.waLink(S.settings.phone, r.text)) + '">' + t('sendWa') + '</a><button class="btn" style="width:100%" data-act="copy">' + t('copyMsg') + '</button><button class="btn" style="width:100%" data-act="again">' + t('bookAnother') + '</button></div>';
     } else {
       const b = S.bookings.find((x) => x.id === d.id);
       if (!b) { UI.done = null; return bookView(); }
@@ -170,7 +170,7 @@
         '<p class="hint">' + t('bookedNote') + '</p><div class="msgbox" dir="auto">' + esc(msg) + '</div></div>';
       if (d.risk === 'high') h += '<div class="banner" style="margin-top:14px">⚠️ ' + t('depositNote') + ' <b>' + money(S.settings.depositAmount) + '</b> · ' + esc(L(S.settings.depositNote)) + '</div>';
       h += '<div class="stack" style="margin-top:14px"><a class="btn wa" style="width:100%" target="_blank" rel="noopener" data-act="sent" data-id="' + esc(b.id) + '" href="' + esc(C.waLink(b.phone, msg)) + '">' + t('sendWa') + '</a>' +
-        '<button class="btn" style="width:100%" data-act="ics" data-id="' + esc(b.id) + '">' + t('addCal') + '</button><button class="btn" style="width:100%" data-act="again">' + t('bookAnother') + '</button></div>';
+        '<button class="btn" style="width:100%" data-act="copy">' + t('copyMsg') + '</button><button class="btn" style="width:100%" data-act="ics" data-id="' + esc(b.id) + '">' + t('addCal') + '</button><button class="btn" style="width:100%" data-act="again">' + t('bookAnother') + '</button></div>';
     }
     return h + '</div>';
   }
@@ -356,9 +356,18 @@
     for (let i = 0; i < keys.length - 1; i++) { if (o[keys[i]] == null || typeof o[keys[i]] !== 'object') o[keys[i]] = {}; o = o[keys[i]]; }
     o[keys[keys.length - 1]] = val;
   }
-  function copyText(text) {
+  function copyText(text, sel) {
+    const fallback = () => {
+      const el = sel ? document.querySelector(sel) : null;
+      const ta = el || document.createElement('textarea');
+      if (!el) { ta.value = text; ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none'; document.body.appendChild(ta); }
+      ta.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* noop */ }
+      if (!el) ta.remove();
+      return ok;
+    };
+    if (fallback()) return Promise.resolve(true);
     if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(() => true, () => false);
-    const el = document.getElementById('share-link'); if (el) { el.select(); try { return Promise.resolve(document.execCommand('copy')); } catch (e) { /* noop */ } }
     return Promise.resolve(false);
   }
 
@@ -397,6 +406,12 @@
       window.scrollTo(0, 0);
     },
     sent(el) { const b = find(el.dataset.id); if (b) { b.confirmSentAt = nowD().getTime(); save(); } },
+    copy() {
+      const d = UI.done; let msg = '';
+      if (d && d.request) msg = d.request.text;
+      else if (d && d.id) { const b = find(d.id); if (b) msg = C.messageFor(S, b, 'confirm', lang); }
+      if (msg) { copyText(msg).then((ok) => { if (ok) toast(t('copied')); }); return 'norender'; }
+    },
     ics(el) { const b = find(el.dataset.id); if (b) download('booking-' + b.no + '.ics', C.toICS(S, b, lang), 'text/calendar'); },
     tab(el) { UI.tab = el.dataset.v; window.scrollTo(0, 0); },
     sub(el) { UI.sub = el.dataset.v; },
@@ -420,7 +435,7 @@
       const packed = await C.packSnapshot(C.publicSnapshot(S, nowD()));
       UI.shareLink = location.origin + location.pathname + '#/s/' + packed; render();
     },
-    'copy-link'() { copyText(UI.shareLink).then((ok) => toast(ok ? t('copied') : UI.shareLink.slice(0, 20) + '...')); return 'norender'; },
+    'copy-link'() { copyText(UI.shareLink, '#share-link').then((ok) => toast(ok ? t('copied') : UI.shareLink.slice(0, 20) + '...')); return 'norender'; },
     'clear-demo'() { S.bookings = []; S.demo = false; S.seq = 0; save(); },
     'load-demo'() { C.seedDemo(S, nowD()); save(); },
     'reset-all'() { if (confirm(t('confirmReset'))) { S = C.defaultState(); localStorage.removeItem(KEY); save(); UI.unlocked = false; lang = S.settings.lang; } },
