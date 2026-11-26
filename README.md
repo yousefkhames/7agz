@@ -16,6 +16,15 @@ Arabic and English, right-to-left, phone first. No server, no sign-up, free.</p>
 <img src="docs/07-brand-settings.png" width="19%" alt="Branding settings">
 </p>
 
+## Screenshots
+
+Captured from the live site (https://yousefkhames.github.io/7agz/).
+
+<p>
+  <img src="docs/screenshots/live-desktop.png" alt="7agz desktop view" width="640">
+  <img src="docs/screenshots/live-mobile.png" alt="7agz mobile view" width="200">
+</p>
+
 ## The pitch
 
 Small shops lose money to empty chairs. 7agz gives a salon, barber or clinic a clean booking page and a desk for the owner, in the shop's own name, colours, currency and language. You can set one up for a client in a few minutes from the settings screen, export their brand kit, and hand it over.
