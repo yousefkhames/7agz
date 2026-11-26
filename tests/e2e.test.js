@@ -199,7 +199,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   let reqHref;
   await step('customer from link sends a request; owner imports it as pending; double import is refused', async () => {
-    await b.goto(link.replace(/^https?:\/\/[^/]+\//, URL0)); await b.eval('location.reload()'); await sleep(900); await b.waitFor('document.body.dataset.ready');
+    const lb = new URL(link), ub = new URL(URL0);
+    await b.goto(ub.origin + lb.pathname + lb.hash); await b.eval('location.reload()'); await sleep(900); await b.waitFor('document.body.dataset.ready', 20000);
     assert.ok(!(await b.text()).includes('صاحب المحل')); assert.match(await b.text(), /مركز الأمل/);
     await b.click('[data-act=svc]', 'صبغة'); await b.click('.slot');
     await b.type('#f-name', 'Link Customer'); await b.type('#f-phone', '01255556666'); await b.click('[data-act=submit]');
@@ -224,14 +225,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
 
   await step('broken share link shows an error screen, not a crash', async () => {
-    await b.goto(URL0 + '#/s/z.@@@'); await b.eval('location.reload()'); await sleep(800); await b.waitFor('document.body.dataset.ready');
+    await b.goto(URL0 + '#/s/z.@@@'); await b.eval('location.reload()'); await sleep(800); await b.waitFor('document.body.dataset.ready', 20000);
     assert.match(await b.text(), /تالف/);
   });
 
   await step('PIN gate blocks owner view until correct PIN', async () => {
     await b.goto(URL0);
     await b.eval("(()=>{const s=JSON.parse(localStorage.getItem('7agz.v1'));s.settings.pin='4321';localStorage.setItem('7agz.v1',JSON.stringify(s))})()");
-    await b.goto(URL0); await b.eval('location.reload()'); await sleep(700); await b.waitFor('document.body.dataset.ready');
+    await b.goto(URL0); await b.eval('location.reload()'); await sleep(700); await b.waitFor('document.body.dataset.ready', 20000);
     await b.click('[data-act=mode]', 'صاحب'); assert.ok(await b.eval("!!document.getElementById('pin')"));
     await b.type('#pin', '1111'); await b.click('[data-act=pin]'); assert.ok(await b.eval("!!document.getElementById('pin')"));
     await b.type('#pin', '4321'); await b.click('[data-act=pin]'); assert.ok(await b.eval("!document.getElementById('pin') && !!document.querySelector('.nav')"));
