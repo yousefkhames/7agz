@@ -189,7 +189,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   let link;
   await step('share link opens a customer-only view with no owner access and no private data', async () => {
-    await b.click('[data-act=tab]', 'التذكيرات'); await b.click('[data-act=share]');
+    await b.eval("(()=>{const k='7agz.v1',s=JSON.parse(localStorage.getItem(k));s.settings.phone='201112223334';localStorage.setItem(k,JSON.stringify(s));location.reload()})()"); await sleep(900); await b.waitFor('document.body.dataset.ready', 20000);
+    await b.click('[data-act=mode]', 'صاحب'); await b.click('[data-act=tab]', 'التذكيرات'); await b.click('[data-act=share]');
     await b.waitFor("document.getElementById('share-link')");
     link = await b.eval("document.getElementById('share-link').value");
     assert.match(link, /#\/s\/[zp]\./);

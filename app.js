@@ -18,7 +18,11 @@
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) { const o = JSON.parse(raw); if (!C.validateState(o)) { S = Object.assign(C.defaultState(), o); S.settings = Object.assign(C.defaultState().settings, o.settings); return; } }
+      if (raw) {
+        const o = JSON.parse(raw);
+        if (!C.validateState(o)) { S = C.sanitizeState(o); if (S.services.length && S.staff.length) return; }
+        try { localStorage.setItem(KEY + '-damaged', raw); } catch (e2) { /* keep a copy of what we could not read */ }
+      }
     } catch (e) { /* fall through */ }
     S = C.seedDemo(C.defaultState(), nowD());
     save();
@@ -161,7 +165,7 @@
       const r = d.request;
       h += '<div class="ticket"><span class="stamp" style="color:var(--warn);border-color:var(--warn)">' + t('requested') + '</span><div class="big">' + esc(r.dateTxt) + '</div><div class="time">' + N(r.start) + '</div><div>' + esc(svcNames(r.serviceIds)) + '</div><div class="hint">' + money(r.price) + '</div><hr>' +
         '<p class="hint">' + t('requestedNote') + '</p><div class="msgbox" dir="auto">' + esc(r.text) + '</div></div>';
-      h += '<div class="stack" style="margin-top:14px"><a class="btn wa" style="width:100%" target="_blank" rel="noopener" href="' + esc(C.waLink(S.settings.phone, r.text)) + '">' + t('sendWa') + '</a><button class="btn" style="width:100%" data-act="copy">' + t('copyMsg') + '</button><button class="btn" style="width:100%" data-act="again">' + t('bookAnother') + '</button></div>';
+      h += '<div class="stack" style="margin-top:14px">' + (C.shopPhoneOk(S.settings) ? '<a class="btn wa" style="width:100%" target="_blank" rel="noopener" href="' + esc(C.waLink(S.settings.phone, r.text)) + '">' + t('sendWa') + '</a>' : '<p class="hint" style="color:var(--warn)">' + t('noShopWa') + '</p>') + '<button class="btn" style="width:100%" data-act="copy">' + t('copyMsg') + '</button><button class="btn" style="width:100%" data-act="again">' + t('bookAnother') + '</button></div>';
     } else {
       const b = S.bookings.find((x) => x.id === d.id);
       if (!b) { UI.done = null; return bookView(); }
@@ -250,7 +254,7 @@
     if (pend.length) h += '<h2 style="margin:22px 0 10px">' + t('pending') + '</h2>' + pend.map(bkCard).join('');
     h += '<h2 style="margin:22px 0 4px">' + t('queueTitle') + '</h2><p class="hint">' + t('queueNote') + ' (' + N(S.settings.reminderHours) + 'h)</p>';
     h += q.length ? q.map(bkCard).join('') : '<div class="card hint">' + t('queueEmpty') + '</div>';
-    h += '<h2 style="margin:22px 0 4px">' + t('shareTitle') + '</h2><p class="hint">' + t('shareNote') + '</p><div class="card"><button class="btn primary" data-act="share">' + t('shareMake') + '</button>';
+    h += '<h2 style="margin:22px 0 4px">' + t('shareTitle') + '</h2><p class="hint">' + t('shareNote') + '</p><div class="card">' + (C.shopPhoneOk(S.settings) ? '' : '<p class="hint" style="color:var(--warn);margin-top:0">' + t('noShopWaOwner') + '</p>') + '<button class="btn primary" data-act="share">' + t('shareMake') + '</button>';
     if (UI.shareLink) h += '<textarea class="in mono" readonly rows="4" style="margin-top:10px" dir="ltr" id="share-link">' + esc(UI.shareLink) + '</textarea><div class="row wrap-r" style="margin-top:8px"><button class="btn small" data-act="copy-link">' + t('copy') + '</button><a class="btn small" target="_blank" rel="noopener" href="' + esc(UI.shareLink) + '">' + t('openLink') + '</a><span class="hint">' + t('linkLen') + ': ' + N(UI.shareLink.length) + '</span></div>';
     return h + '</div>';
   }
@@ -548,7 +552,7 @@
     const fr = new FileReader();
     fr.onload = () => {
       const txt = String(fr.result);
-      if (kind === 'backup') { const r = C.importBackup(txt); if (!r.ok) { toast(t('importFail')); return; } S = r.state; }
+      if (kind === 'backup') { const r = C.importBackup(txt); if (!r.ok) { toast(t('importFail')); return; } if (!confirm(t('confirmRestore'))) return; S = r.state; }
       else { const r = C.importBrand(S, txt); if (!r.ok) { toast(t('importFail')); return; } }
       lang = S.settings.lang || lang; save(); render(); toast(t('importDone'));
     };

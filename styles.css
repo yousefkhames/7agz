@@ -7,8 +7,8 @@
   --tint: color-mix(in srgb, var(--accent) 14%, var(--paper));
   --ok: #2f7d4f; --warn: #b7791f; --bad: #b3261e;
   --r: 14px; --shadow: 3px 3px 0 var(--ink);
-  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Noto Naskh Arabic", "Amiri", Georgia, "Traditional Arabic", serif;
-  --sans: system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Tahoma, Roboto, sans-serif;
+  --serif: "CairoAr", "Iowan Old Style", "Palatino Linotype", Palatino, "Noto Naskh Arabic", "Amiri", Georgia, "Traditional Arabic", serif;
+  --sans: "Cairo", system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Tahoma, Roboto, sans-serif;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { font-size: 16px; }

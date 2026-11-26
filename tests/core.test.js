@@ -238,3 +238,22 @@ test('daily break blocks slots that overlap it', () => {
   assert.ok(t.includes('12:30')); assert.ok(!t.includes('13:00')); assert.ok(!t.includes('14:30')); assert.ok(t.includes('15:00'));
   s.settings.breakFrom = 'bad'; assert.ok(C.availableSlots(s, { date: '2026-11-28', serviceIds: ['s3'], staffId: 'p1', now: NOW }).map((x) => x.start).includes('13:00'));
 });
+
+test('bad import: hostile or broken backups cannot brick the app', () => {
+  const junk = { app: '7agz', state: { settings: { hours: 5, pin: '12', accent: 'red', name: 5 }, services: [{ id: 'a', name: 'X', price: 5, dur: 20 }, null, { id: 'b' }], staff: [null, { id: 'p', name: 'Q', services: 'x', offDays: [9, 'a', 2] }], bookings: [null, { id: 1 }, { id: 'ok1', date: '2026-11-30', start: '10:00', status: 'confirmed', serviceIds: 'zzz', clientName: '<b>x</b>' }, { id: 'bad', date: '2026-13-40', start: '10:00', status: 'confirmed' }] } };
+  const r = C.importBackup(JSON.stringify(junk));
+  assert.equal(r.ok, true);
+  assert.equal(r.state.services.length, 1); assert.deepEqual(r.state.staff[0].offDays, [2]); assert.deepEqual(r.state.staff[0].services, []);
+  assert.equal(r.state.bookings.length, 1); assert.deepEqual(r.state.bookings[0].serviceIds, []);
+  assert.equal(r.state.settings.pin, ''); assert.equal(r.state.settings.accent, C.defaultState().settings.accent);
+  assert.equal(C.importBackup('{"app":"7agz","state":{"settings":{},"services":[],"staff":[],"bookings":[]}}').ok, false);
+  const d = C.seedDemo(C.defaultState(), new Date(2026, 10, 26));
+  const back = C.importBackup(C.exportBackup(d)); assert.equal(back.ok, true);
+  assert.equal(back.state.bookings.length, d.bookings.length); assert.equal(back.state.demo, true);
+  assert.equal(C.shopPhoneOk({ phone: '201000000000' }), false); assert.equal(C.shopPhoneOk({ phone: '201112223334' }), true);
+});
+test('importBrand rejects empty or junk services', () => {
+  const st = C.defaultState();
+  assert.equal(C.importBrand(st, JSON.stringify({ app: '7agz-brand', settings: {}, services: [null, { id: 'x' }] })).ok, false);
+  assert.equal(st.services.length, 5);
+});

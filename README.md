@@ -84,3 +84,10 @@ Open `index.html` in a browser, or run `npm run serve` and visit http://localhos
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Fonts, imports and limits (round 2)
+
+- Cairo (SIL OFL) is bundled in `fonts/` (woff2) and precached by the service worker; no Google Fonts request.
+- Backups and brand files are rebuilt through a sanitiser: broken rows are dropped, bad colours/hours/PINs reset, and a corrupt stored state is kept under `7agz.v1-damaged` instead of being overwritten. Restoring a backup asks first.
+- If the shop WhatsApp number is still the placeholder, the owner sees a warning above the share link, and customers get "copy the message" instead of a WhatsApp button that would go to a wrong number.
+- Booking requests and confirmations are WhatsApp messages the owner and customer send by tapping a link. There is no server, no push notification and no automatic reminder; reminders are a queue the owner works through. Data lives in each browser.

@@ -90,6 +90,8 @@
     return cc + d;
   }
   const validPhone = (p) => /^\d{9,15}$/.test(p);
+  /** The shop WhatsApp number is usable only when it is valid and not the factory placeholder. */
+  const shopPhoneOk = (settings) => validPhone(String(settings.phone || '')) && String(settings.phone) !== '201000000000';
 
   function serviceName(s, lang) { return (s.name && (s.name[lang] || s.name.en || s.name.ar)) || ''; }
 
@@ -420,6 +422,113 @@
     } catch (e) { return null; }
   }
 
+
+  // ---------- deep sanitising (stored state and imports) ----------
+  const txt = (v, max, fb) => (typeof v === 'string' ? v.slice(0, max) : fb);
+  const bi = (v, max, fb) => {
+    const base = fb || { ar: '', en: '' };
+    if (typeof v === 'string') return { ar: v.slice(0, max), en: v.slice(0, max) };
+    if (!v || typeof v !== 'object') return Object.assign({}, base);
+    return { ar: txt(v.ar, max, base.ar), en: txt(v.en, max, base.en) };
+  };
+  const num = (v, lo, hi, fb) => { const n = Number(v); return isFinite(n) && n >= lo && n <= hi ? n : fb; };
+  function sanitizeServices(list) {
+    const seen = new Set(), out = [];
+    (Array.isArray(list) ? list : []).forEach((x) => {
+      if (!x || typeof x !== 'object') return;
+      const id = txt(String(x.id == null ? '' : x.id), 40, '').replace(/[^\w-]/g, '');
+      const name = bi(x.name, 60, { ar: '', en: '' });
+      const dur = num(x.dur, 5, 600, 0), price = num(x.price, 0, 1e7, null);
+      if (!id || seen.has(id) || (!name.ar && !name.en) || !dur || price === null) return;
+      seen.add(id);
+      out.push({ id, name, price, dur: Math.round(dur), cat: bi(x.cat, 40, { ar: '', en: '' }), active: x.active !== false });
+    });
+    return out;
+  }
+  function sanitizeStaff(list, serviceIds) {
+    const seen = new Set(), out = [];
+    (Array.isArray(list) ? list : []).forEach((p) => {
+      if (!p || typeof p !== 'object') return;
+      const id = txt(String(p.id == null ? '' : p.id), 40, '').replace(/[^\w-]/g, '');
+      const name = txt(p.name, 60, '').trim();
+      if (!id || !name || seen.has(id)) return;
+      seen.add(id);
+      out.push({
+        id, name,
+        services: (Array.isArray(p.services) ? p.services : []).map(String).filter((x) => !serviceIds || serviceIds.has(x)),
+        offDays: (Array.isArray(p.offDays) ? p.offDays : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6),
+        timeOff: (Array.isArray(p.timeOff) ? p.timeOff : []).filter((d) => typeof d === 'string' && isValidDate(d))
+      });
+    });
+    return out;
+  }
+  function sanitizeHours(h) {
+    const out = defaultHours(), src = h && typeof h === 'object' ? h : {};
+    for (let i = 0; i < 7; i++) {
+      const x = src[i];
+      if (!x || typeof x !== 'object') continue;
+      const from = isValidTime(x.from) ? x.from : out[i].from, to = isValidTime(x.to) ? x.to : out[i].to;
+      out[i] = toMin(to) > toMin(from) ? { open: !!x.open, from, to } : { open: false, from: out[i].from, to: out[i].to };
+    }
+    return out;
+  }
+  function sanitizeSettings(raw) {
+    const d = defaultState().settings, s = raw && typeof raw === 'object' ? raw : {};
+    const o = Object.assign({}, d);
+    o.name = txt(s.name, 80, d.name).trim() || d.name;
+    ['tagline', 'about', 'address', 'depositNote'].forEach((k) => { o[k] = bi(s[k], 300, d[k]); });
+    const lg = s.logo && typeof s.logo === 'object' ? s.logo : {};
+    o.logo = lg.type === 'image' && typeof lg.value === 'string' && /^data:image\/(png|jpeg|webp|svg\+xml|gif);base64,[A-Za-z0-9+\/=]+$/.test(lg.value) && lg.value.length < 400000
+      ? { type: 'image', value: lg.value } : { type: 'letter', value: (txt(lg.value, 4, '') && lg.type === 'letter') ? lg.value : Array.from(o.name)[0] || 'ن' };
+    o.accent = sanitizeColor(s.accent, d.accent); o.ink = sanitizeColor(s.ink, d.ink); o.paper = sanitizeColor(s.paper, d.paper);
+    const cu = s.currency && typeof s.currency === 'object' ? s.currency : {};
+    o.currency = { code: txt(cu.code, 8, d.currency.code), symbol: bi(cu.symbol, 8, d.currency.symbol), position: cu.position === 'before' ? 'before' : 'after' };
+    o.lang = s.lang === 'en' ? 'en' : 'ar'; o.digits = s.digits === 'arabic' ? 'arabic' : 'latin';
+    o.countryCode = String(s.countryCode == null ? d.countryCode : s.countryCode).replace(/\D/g, '').slice(0, 4) || d.countryCode;
+    o.phone = String(s.phone == null ? d.phone : s.phone).replace(/\D/g, '').slice(0, 15);
+    o.step = [10, 15, 20, 30, 45, 60].includes(Number(s.step)) ? Number(s.step) : num(s.step, 5, 120, d.step);
+    o.lead = num(s.lead, 0, 24 * 60 * 30, d.lead); o.advanceDays = Math.round(num(s.advanceDays, 1, 365, d.advanceDays));
+    o.cancelHours = num(s.cancelHours, 0, 720, d.cancelHours); o.reminderHours = num(s.reminderHours, 0, 720, d.reminderHours);
+    o.hours = sanitizeHours(s.hours);
+    o.closedDates = (Array.isArray(s.closedDates) ? s.closedDates : []).filter((x) => typeof x === 'string' && isValidDate(x)).slice(0, 400);
+    o.breakFrom = isValidTime(s.breakFrom) ? s.breakFrom : ''; o.breakTo = isValidTime(s.breakTo) ? s.breakTo : '';
+    o.pin = /^\d{4,8}$/.test(String(s.pin || '')) ? String(s.pin) : '';
+    o.riskNoShows = Math.round(num(s.riskNoShows, 1, 99, d.riskNoShows)); o.depositAmount = num(s.depositAmount, 0, 1e7, d.depositAmount);
+    const tp = s.templates && typeof s.templates === 'object' ? s.templates : {};
+    o.templates = {};
+    Object.keys(d.templates).forEach((k) => { o.templates[k] = bi(tp[k], 600, d.templates[k]); });
+    return o;
+  }
+  function sanitizeBookings(list, state) {
+    const seen = new Set(), out = [];
+    (Array.isArray(list) ? list : []).forEach((b) => {
+      if (!b || typeof b !== 'object') return;
+      const id = txt(String(b.id == null ? '' : b.id), 40, '').replace(/[^\w-]/g, '');
+      if (!id || seen.has(id) || !isValidDate(String(b.date)) || !isValidTime(String(b.start)) || !STATUSES.includes(b.status)) return;
+      const serviceIds = (Array.isArray(b.serviceIds) ? b.serviceIds : []).map(String);
+      seen.add(id);
+      out.push({
+        id, no: Math.round(num(b.no, 0, 1e9, 0)), clientName: txt(b.clientName, 80, '').trim() || '?', phone: String(b.phone || '').replace(/\D/g, '').slice(0, 15),
+        serviceIds, staffId: String(b.staffId == null ? '' : b.staffId), date: b.date, start: b.start, dur: num(b.dur, 1, 1440, 30), price: num(b.price, 0, 1e9, 0),
+        status: b.status, notes: txt(b.notes, 300, ''), createdAt: num(b.createdAt, 0, 8.64e15, 0),
+        clientConfirmed: !!b.clientConfirmed, remindedAt: num(b.remindedAt, 0, 8.64e15, null), confirmSentAt: num(b.confirmSentAt, 0, 8.64e15, null),
+        depositPaid: !!b.depositPaid, depositAsked: !!b.depositAsked
+      });
+    });
+    return out;
+  }
+  /** Rebuild a safe state from untrusted data (a backup file or old storage). Never throws. */
+  function sanitizeState(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const services = sanitizeServices(r.services), ids = new Set(services.map((x) => x.id));
+    const staff = sanitizeStaff(r.staff, ids);
+    const bookings = sanitizeBookings(r.bookings);
+    const maxNo = bookings.reduce((m, b) => Math.max(m, b.no), 0);
+    const out = { v: 1, settings: sanitizeSettings(r.settings), services, staff, bookings, seq: Math.max(maxNo, Math.round(num(r.seq, 0, 1e9, 0))) };
+    if (r.demo === true) out.demo = true;
+    return out;
+  }
+
   // ---------- backup / import ----------
   function exportBackup(state) { return JSON.stringify({ app: '7agz', version: 1, exportedAt: new Date().toISOString(), state }, null, 2); }
 
@@ -436,13 +545,10 @@
     let o;
     try { o = JSON.parse(text); } catch (e) { return { ok: false, error: 'json' }; }
     const st = o && o.app === '7agz' ? o.state : o;
-    const err = validateState(st);
-    if (err) return { ok: false, error: err };
-    // merge with defaults so older/partial backups keep working
-    const base = defaultState();
-    const merged = Object.assign(base, st);
-    merged.settings = Object.assign(base.settings, st.settings);
-    merged.settings.templates = Object.assign({}, base.settings.templates, st.settings.templates || {});
+    if (!st || typeof st !== 'object' || !st.settings || typeof st.settings !== 'object' || !Array.isArray(st.services) || !Array.isArray(st.staff) || !Array.isArray(st.bookings)) return { ok: false, error: 'lists missing' };
+    const merged = sanitizeState(st);
+    if (!merged.services.length) return { ok: false, error: 'bad service' };
+    if (!merged.staff.length) return { ok: false, error: 'bad staff' };
     return { ok: true, state: merged };
   }
 
@@ -455,9 +561,12 @@
     let o; try { o = JSON.parse(text); } catch (e) { return { ok: false, error: 'json' }; }
     if (!o || o.app !== '7agz-brand' || !o.settings || !Array.isArray(o.services)) return { ok: false, error: 'format' };
     const pin = state.settings.pin;
-    state.settings = Object.assign(defaultState().settings, o.settings, { pin });
-    state.services = o.services;
-    if (Array.isArray(o.staff) && o.staff.length) state.staff = o.staff;
+    const services = sanitizeServices(o.services);
+    if (!services.length) return { ok: false, error: 'bad service' };
+    state.settings = Object.assign(sanitizeSettings(o.settings), { pin });
+    state.services = services;
+    const staff = sanitizeStaff(o.staff, new Set(services.map((x) => x.id)));
+    if (staff.length) state.staff = staff;
     return { ok: true };
   }
 
@@ -510,11 +619,11 @@
 
   const api = {
     pad, toMin, fromMin, dateStr, parseDate, addDays, weekday, isValidDate, isValidTime, stamp, uid,
-    defaultState, defaultHours, DEFAULT_TEMPLATES, normalizePhone, validPhone, serviceName, totals, staffCanDo,
+    defaultState, defaultHours, DEFAULT_TEMPLATES, normalizePhone, validPhone, shopPhoneOk, serviceName, totals, staffCanDo,
     dayWindow, staffFree, availableSlots, checkBooking, addBooking, setStatus, reschedule, STATUSES,
     clients, riskLevel, clientRisk, stats, reminderQueue, needsOutcome, fill, money, messageFor, waLink, toICS, bookingsCSV, csvCell,
     publicSnapshot, packSnapshot, unpackSnapshot, encodeRequest, decodeRequest, exportBackup, importBackup, validateState,
-    exportBrand, importBrand, seedDemo, sanitizeColor, readableOn, b64u
+    exportBrand, importBrand, sanitizeState, sanitizeSettings, seedDemo, sanitizeColor, readableOn, b64u
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);
