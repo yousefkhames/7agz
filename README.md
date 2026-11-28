@@ -1,3 +1,21 @@
+<div align="center">
+
+<img src="assets/yk-logo.svg" width="64" alt="YK">
+
+# 7agz
+
+**7agz** · demo / portfolio project
+
+**حجز مواعيد لصالونات وعيادات** · مشروع تجريبي للعرض
+
+[Live demo](https://yousefkhames.github.io/7agz/) · By Yousef Khames · من تطوير يوسف خميس
+
+<img src="assets/og.png" width="640" alt="7agz preview">
+
+</div>
+
+---
+
 # 7agz · حجز
 
 A local booking desk for salons, barbers and clinics: service and staff selection, availability, booking tickets, a manual reminder queue and booking requests over WhatsApp. Arabic RTL and English LTR. Static HTML, CSS and JavaScript; no build, account, API or payment processor.
