@@ -1,6 +1,8 @@
 (function () {
   'use strict';
-  const C = window.Core, TT = window.I18N;
+  const C = window.Core, TT = window.I18N, theme = window.KitTheme;
+  const scheme = matchMedia('(prefers-color-scheme: dark)');
+  let storageWarning = false, storageProtected = false, modalOpener = null;
   const KEY = '7agz.v1', LKEY = '7agz.lang', GKEY = '7agz.guest';
   const $app = document.getElementById('app'), $toast = document.getElementById('toast');
 
@@ -11,25 +13,46 @@
   const UI = { mode: 'book', tab: 'today', sub: 'services', day: null, staffFilter: 'all', unlocked: false, wiz: null, done: null, modal: null, shareLink: '', search: '', paste: '', pasteMsg: '' };
 
   function freshWiz() {
-    let g = {}; try { g = JSON.parse(localStorage.getItem(GKEY) || '{}'); } catch (e) { g = {}; }
-    return { services: [], staff: 'any', date: null, slot: null, name: linkMode ? g.name || '' : '', phone: linkMode ? g.phone || '' : '', notes: '', errors: {} };
+    return { services: [], staff: 'any', date: null, slot: null, name: '', phone: '', notes: '', errors: {} };
   }
 
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
-        const o = JSON.parse(raw);
-        if (!C.validateState(o)) { S = C.sanitizeState(o); if (S.services.length && S.staff.length) return; }
-        try { localStorage.setItem(KEY + '-damaged', raw); } catch (e2) { /* keep a copy of what we could not read */ }
+        try {
+          const o = JSON.parse(raw);
+          if (o && (o.v === undefined || o.v === 1) && !C.validateState(o)) {
+            const candidate = C.sanitizeState(o);
+            if (candidate.services.length && candidate.staff.length) { S = candidate; return; }
+          }
+        } catch { /* preserve the original bytes */ }
+        storageProtected = true;
+        storageWarning = true;
+        S = C.defaultState();
+        return;
       }
-    } catch (e) { /* fall through */ }
-    S = C.seedDemo(C.defaultState(), nowD());
+    } catch { storageWarning = true; }
+    S = C.seedDemo(configuredDefaults(), nowD());
     save();
   }
   function save() {
-    if (linkMode) return;
-    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast(lang === 'ar' ? 'المساحة ممتلئة. صغّر اللوجو.' : 'Storage full. Use a smaller logo.'); }
+    if (linkMode) return false;
+    if (storageProtected) { toast(storageMessage()); return false; }
+    try { localStorage.setItem(KEY, JSON.stringify(S)); storageWarning = false; return true; }
+    catch { storageWarning = true; toast(storageMessage()); return false; }
+  }
+
+  const words = (ar, en) => lang === 'ar' ? ar : en;
+  const storageMessage = () => storageProtected
+    ? words('تعذّرت قراءة البيانات المحفوظة. لم يتم تغييرها. هذه الجلسة مؤقتة.', 'Saved data could not be read and was left untouched. This session is temporary.')
+    : words('تعذّر الحفظ على الجهاز. صدّر نسخة احتياطية قبل إغلاق الصفحة.', 'Could not save on this device. Export a backup before closing the page.');
+  const copyError = () => words('تعذّر النسخ. حدّد النص وانسخه يدويًا.', 'Could not copy. Select and copy the text manually.');
+  function configuredDefaults() {
+    const out = C.defaultState(), { config } = theme;
+    if (config.name.ar || config.name.en) out.settings.name = `${config.name.ar || config.name.en} | ${config.name.en || config.name.ar}`;
+    Object.assign(out.settings, { accent: config.accent, ink: config.light.ink, paper: config.light.paper });
+    return out;
   }
 
   const t = (k) => (TT[lang] && TT[lang][k] !== undefined ? TT[lang][k] : k);
@@ -52,8 +75,9 @@
 
   function applyTheme() {
     const st = S.settings, r = document.documentElement.style;
-    const accent = C.sanitizeColor(st.accent, '#c8553d'), ink = C.sanitizeColor(st.ink, '#1f2a24'), paper = C.sanitizeColor(st.paper, '#f6efe3');
-    r.setProperty('--accent', accent); r.setProperty('--ink', ink); r.setProperty('--paper', paper); r.setProperty('--on-accent', C.readableOn(accent));
+    const { accent, ink, paper, onAccent, dark } = theme.palette(st, scheme.matches);
+    document.documentElement.dataset.ykMode = dark ? 'dark' : 'light';
+    r.setProperty('--accent', accent); r.setProperty('--ink', ink); r.setProperty('--paper', paper); r.setProperty('--on-accent', onAccent.toLowerCase());
     document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     document.title = bizName(lang) + ' | 7agz';
     const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.setAttribute('content', paper);
@@ -63,6 +87,8 @@
   function logoHTML(big) {
     const lg = S.settings.logo || { type: 'letter', value: '7' };
     const cls = 'logo' + (big ? ' big' : '');
+    const configuredLogo = !linkMode && theme.logoPath();
+    if (configuredLogo && lg.type === 'letter' && lg.value === C.defaultState().settings.logo.value) return '<div class="' + cls + '"><img alt="" src="' + esc(configuredLogo) + '"></div>';
     if (lg.type === 'image' && /^data:image\//.test(lg.value)) return '<div class="' + cls + '"><img alt="" src="' + esc(lg.value) + '"></div>';
     return '<div class="' + cls + '" aria-hidden="true">' + esc(lg.value || bizName(lang).charAt(0) || '7') + '</div>';
   }
@@ -74,6 +100,8 @@
       '<button class="pill-btn" data-act="lang" aria-label="language">' + t('lang') + '</button></div></header>';
   }
 
+  const credit = () => '<span class="yk-credit"><img src="assets/yk-logo.svg" width="24" height="24" alt="">' + theme.author[lang] + '</span>';
+  const footer = () => '<footer class="yk-footer" id="yk-about" aria-label="' + words('عن التطبيق', 'About the app') + '"><p>' + words('أداة حجز محلية. لا تُرسل الرسائل تلقائيًا ولا تعالج المدفوعات.', 'Local booking tool. No automatic messages or payment processing.') + '</p>' + credit() + '</footer>';
   const tag = (cls, txt) => '<span class="tag ' + cls + '">' + esc(txt) + '</span>';
 
   // ---------- booking wizard ----------
@@ -111,12 +139,13 @@
 
     let h = '<div class="wrap">';
     h += '<section class="card hero">' + logoHTML(true) + '<div><h1 style="font-size:1.7rem">' + esc(bizName(lang)) + '</h1><p>' + esc(L(st.tagline)) + '</p>' +
-      (L(st.about) ? '<p class="hint">' + esc(L(st.about)) + '</p>' : '') + (L(st.address) ? '<p class="hint">📍 ' + esc(L(st.address)) + '</p>' : '') + '</div></section>';
+      (L(st.about) ? '<p class="hint">' + esc(L(st.about)) + '</p>' : '') + (L(st.address) ? '<p class="hint">📍 ' + esc(L(st.address)) + '</p>' : '') + credit() + '</div></section>';
     h += '<p class="hint" style="margin:10px 2px 0">' + t(linkMode ? 'cust_hint' : 'desk_hint') + '</p>';
 
     // 1 services
     h += secH(1, t('step1'));
     if (E.service) h += '<div class="errmsg">' + t('errService') + '</div>';
+    if (!active.length) h += '<p class="card hint">' + words('لا توجد خدمات متاحة للحجز.', 'No services are available to book.') + '</p>';
     cats.forEach((c) => {
       if (c) h += '<div class="cat-h">' + esc(c) + '</div>';
       active.filter((s) => L(s.cat) === c).forEach((s) => {
@@ -145,8 +174,8 @@
     }
 
     // 4 details
-    h += secH(4, t('step4')) + '<div class="card"><div class="fld"><label class="f" for="f-name">' + t('name') + '</label><input class="in' + (E.name ? ' err' : '') + '" id="f-name" data-bind="name" autocomplete="name" value="' + esc(W.name) + '">' + (E.name ? '<div class="errmsg">' + t('errName') + '</div>' : '') + '</div>' +
-      '<div class="fld"><label class="f" for="f-phone">' + t('phone') + '</label><input class="in' + (E.phone ? ' err' : '') + '" id="f-phone" data-bind="phone" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="' + t('phoneHint') + '" value="' + esc(W.phone) + '">' + (E.phone ? '<div class="errmsg">' + t('errPhone') + '</div>' : '') + '</div>' +
+    h += secH(4, t('step4')) + '<div class="card"><div class="fld"><label class="f" for="f-name">' + t('name') + '</label><input class="in' + (E.name ? ' err' : '') + '" id="f-name" maxlength="80" aria-invalid="' + Boolean(E.name) + '" data-bind="name" autocomplete="name" value="' + esc(W.name) + '">' + (E.name ? '<div class="errmsg">' + t('errName') + '</div>' : '') + '</div>' +
+      '<div class="fld"><label class="f" for="f-phone">' + t('phone') + '</label><input class="in' + (E.phone ? ' err' : '') + '" id="f-phone" maxlength="30" aria-invalid="' + Boolean(E.phone) + '" data-bind="phone" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="' + t('phoneHint') + '" value="' + esc(W.phone) + '">' + (E.phone ? '<div class="errmsg">' + t('errPhone') + '</div>' : '') + '</div>' +
       '<div class="fld"><label class="f" for="f-notes">' + t('notes') + '</label><input class="in" id="f-notes" data-bind="notes" maxlength="200" value="' + esc(W.notes) + '"></div></div>';
     h += '<p class="foot">' + t('localNote') + ' · ' + t('poweredBy') + '</p></div>';
 
@@ -181,25 +210,25 @@
 
   // ---------- owner ----------
   function pinGate() {
-    return '<div class="wrap"><div class="card pin-card"><h2>' + t('pin') + '</h2><p class="hint">' + t('pinNote') + '</p><input class="in" id="pin" type="password" inputmode="numeric" autocomplete="off" style="text-align:center;margin:12px 0" data-enter="pin"><button class="btn primary" data-act="pin" style="width:100%">' + t('unlock') + '</button></div></div>';
+    return '<div class="wrap"><div class="card pin-card"><h2>' + t('pin') + '</h2><p class="hint">' + t('pinNote') + '</p><input class="in" id="pin" aria-label="' + t('pin') + '" type="password" inputmode="numeric" autocomplete="off" style="text-align:center;margin:12px 0" data-enter="pin"><button class="btn primary" data-act="pin" style="width:100%">' + t('unlock') + '</button></div></div>';
   }
 
   function ownerView() {
     if (S.settings.pin && !UI.unlocked) return pinGate();
-    const q = C.reminderQueue(S, nowD()).length;
+    const q = C.reminderQueue(S, nowD()).filter((b) => !b.demo).length;
     const pend = S.bookings.filter((b) => b.status === 'pending').length;
     const tabs = [['today', 'today', 0], ['calendar', 'calendar', 0], ['inbox', 'inbox', q + pend], ['clients', 'clients', 0], ['setup', 'setup', 0]];
     let body = '';
     if (UI.tab === 'today') body = tabToday(); else if (UI.tab === 'calendar') body = tabCalendar(); else if (UI.tab === 'inbox') body = tabInbox();
     else if (UI.tab === 'clients') body = tabClients(); else body = tabSetup();
-    return '<div class="wrap wide">' + (S.demo ? '<div class="banner"><span>🧪 ' + t('demoBanner') + '</span><button class="btn small" data-act="clear-demo">' + t('demoClear') + '</button></div>' : '') + body + '</div>' +
+    return '<div class="wrap wide">' + (S.demo ? '<div class="banner"><span>' + t('demoBanner') + '</span><button class="btn small" data-act="clear-demo">' + t('demoClear') + '</button></div>' : '') + body + '</div>' +
       '<nav class="nav">' + tabs.map((x) => '<button data-act="tab" data-v="' + x[0] + '" ' + (UI.tab === x[0] ? 'aria-current="page"' : '') + '>' + t(x[1]) + (x[2] ? '<span class="dot">' + N(x[2]) + '</span>' : '') + '</button>').join('') + '</nav>';
   }
 
   const stamp0 = (b) => C.stamp(b.date, b.start) + b.dur * 60000;
   function bkCard(b) {
     const p = person(b.staffId), risk = C.clientRisk(S, b.phone);
-    const wa = (kind, key) => '<a class="btn small wa" target="_blank" rel="noopener" data-act="wa" data-kind="' + kind + '" data-id="' + esc(b.id) + '" href="' + esc(C.waLink(b.phone, C.messageFor(S, b, kind, lang))) + '">' + t(key) + '</a>';
+    const wa = (kind, key) => b.demo || !C.validPhone(b.phone) ? '' : '<a class="btn small wa" target="_blank" rel="noopener" data-act="wa" data-kind="' + kind + '" data-id="' + esc(b.id) + '" href="' + esc(C.waLink(b.phone, C.messageFor(S, b, kind, lang))) + '">' + t(key) + '</a>';
     const btn = (act, key, cls) => '<button class="btn small ' + (cls || '') + '" data-act="' + act + '" data-id="' + esc(b.id) + '">' + t(key) + '</button>';
     let acts = '';
     if (b.status === 'pending') acts = btn('status-confirmed', 'confirmed', 'primary') + wa('confirm', 'actConfirmWa') + btn('status-cancelled', 'actCancel', 'danger');
@@ -210,7 +239,7 @@
     else acts = wa('thanks', 'actThanks') + btn('status-confirmed', 'actRestore');
     if (b.depositAsked && b.status !== 'cancelled' && b.status !== 'noshow') acts += btn('toggle-dep', b.depositPaid ? 'depositPaid' : 'depositAsk');
     if (b.status === 'confirmed' && stamp0(b) < nowD().getTime()) acts = btn('status-arrived', 'actArrived', 'primary') + btn('status-done', 'actDone') + btn('status-noshow', 'actNoShow') + btn('status-cancelled', 'actCancel', 'danger') + (b.depositAsked ? btn('toggle-dep', b.depositPaid ? 'depositPaid' : 'depositAsk') : '');
-    return '<article class="bk ' + b.status + '" data-bk="' + esc(b.id) + '"><div class="t">' + N(b.start) + '<small>' + N(endTime(b)) + '</small></div><div><div class="row wrap-r"><span class="who">' + esc(b.clientName) + '</span>' + tag(b.status, t(b.status)) +
+    return '<article class="bk ' + b.status + '" data-bk="' + esc(b.id) + '"><div class="t">' + N(b.start) + '<small>' + N(endTime(b)) + '</small></div><div><div class="row wrap-r"><span class="who">' + esc(b.clientName) + '</span>' + tag(b.status, t(b.status)) + (b.demo ? tag('pending', words('تجريبي', 'Demo')) : '') +
       (risk !== 'low' ? tag('risk_' + risk, t('risky') + ': ' + t('risk_' + risk)) : '') + (b.clientConfirmed && b.status === 'confirmed' ? tag('confirmed', '✓ ' + t('clientConfirmed')) : '') + (b.remindedAt ? tag('arrived', '⏰ ' + t('reminded')) : '') + '</div>' +
       '<div class="meta">' + esc(svcNames(b.serviceIds)) + ' · ' + (p ? esc(p.name) + ' · ' : '') + money(b.price) + ' · <span dir="ltr">+' + esc(b.phone) + '</span>' + (b.notes ? ' · ' + esc(b.notes) : '') + '</div>' +
       '<div class="acts">' + acts + '</div></div></article>';
@@ -248,8 +277,8 @@
   }
 
   function tabInbox() {
-    const q = C.reminderQueue(S, nowD()), pend = S.bookings.filter((b) => b.status === 'pending').sort((a, b) => (a.date + a.start < b.date + b.start ? -1 : 1));
-    let h = '<h2>' + t('importTitle') + '</h2><p class="hint">' + t('importNote') + '</p><div class="card"><textarea class="in" data-bind-paste="1" placeholder="' + t('importPaste') + '" dir="auto">' + esc(UI.paste) + '</textarea>' +
+    const q = C.reminderQueue(S, nowD()).filter((b) => !b.demo), pend = S.bookings.filter((b) => b.status === 'pending').sort((a, b) => (a.date + a.start < b.date + b.start ? -1 : 1));
+    let h = '<h2>' + t('importTitle') + '</h2><p class="hint">' + t('importNote') + '</p><div class="card"><textarea class="in" data-bind-paste="1" aria-label="' + t('importPaste') + '" maxlength="24000" placeholder="' + t('importPaste') + '" dir="auto">' + esc(UI.paste) + '</textarea>' +
       '<div class="row" style="margin-top:10px"><button class="btn primary" data-act="import-req">' + t('importBtn') + '</button><span class="hint" id="paste-msg">' + esc(UI.pasteMsg) + '</span></div></div>';
     if (pend.length) h += '<h2 style="margin:22px 0 10px">' + t('pending') + '</h2>' + pend.map(bkCard).join('');
     h += '<h2 style="margin:22px 0 4px">' + t('queueTitle') + '</h2><p class="hint">' + t('queueNote') + ' (' + N(S.settings.reminderHours) + 'h)</p>';
@@ -262,9 +291,11 @@
   function tabClients() {
     const q = UI.search.trim().toLowerCase(), qd = q.replace(/\D/g, '');
     const list = C.clients(S).filter((c) => !q || c.name.toLowerCase().includes(q) || (qd && c.phone.includes(qd)));
-    let h = '<h2 style="margin-bottom:10px">' + t('clients') + ' (' + N(list.length) + ')</h2><input class="in" data-bind-search="1" placeholder="' + t('searchClients') + '" value="' + esc(UI.search) + '" style="margin-bottom:12px">';
+    let h = '<h2 style="margin-bottom:10px">' + t('clients') + ' (' + N(list.length) + ')</h2><input class="in" id="client-search" aria-label="' + t('searchClients') + '" data-bind-search="1" placeholder="' + t('searchClients') + '" value="' + esc(UI.search) + '" style="margin-bottom:12px">';
     if (!list.length) return h + '<div class="card hint">' + t('noClients') + '</div>';
-    return h + '<div class="table-like">' + list.map((c) => '<div class="li"><div class="grow"><b>' + esc(c.name) + '</b> ' + tag('risk_' + c.risk, t('risk_' + c.risk)) + '<div class="hint"><span dir="ltr">+' + esc(c.phone) + '</span> · ' + N(c.visits) + ' ' + t('visits') + ' · ' + N(c.noShows) + ' ' + t('noShows') + ' · ' + money(c.spent) + ' · ' + t('lastVisit') + ' ' + esc(fmtDate(c.last, { day: 'numeric', month: 'short' })) + '</div></div><a class="btn small wa" target="_blank" rel="noopener" href="https://wa.me/' + esc(c.phone) + '">💬</a></div>').join('') + '</div>';
+    const demoPhones = new Set(S.bookings.filter((b) => b.demo).map((b) => b.phone));
+    const contact = (c) => demoPhones.has(c.phone) || !C.validPhone(c.phone) ? '' : '<a class="btn small wa" target="_blank" rel="noopener" href="https://wa.me/' + esc(c.phone) + '" aria-label="WhatsApp">💬</a>';
+    return h + '<div class="table-like">' + list.map((c) => '<div class="li"><div class="grow"><b>' + esc(c.name) + '</b> ' + tag('risk_' + c.risk, t('risk_' + c.risk)) + '<div class="hint"><span dir="ltr">+' + esc(c.phone) + '</span> · ' + N(c.visits) + ' ' + t('visits') + ' · ' + N(c.noShows) + ' ' + t('noShows') + ' · ' + money(c.spent) + ' · ' + t('lastVisit') + ' ' + esc(fmtDate(c.last, { day: 'numeric', month: 'short' })) + '</div></div>' + contact(c) + '</div>').join('') + '</div>';
   }
 
   function tabSetup() {
@@ -287,7 +318,7 @@
   function settingsView() {
     const st = S.settings, nm = String(st.name).split('|').map((x) => x.trim());
     let h = '<div class="card"><h3>' + t('brand') + '</h3><div class="grid2">' + inp('name.ar', t('bizAr'), nm[0] || '') + inp('name.en', t('bizEn'), nm[1] || '') + inp('tagline.ar', t('taglineAr'), st.tagline.ar) + inp('tagline.en', t('taglineEn'), st.tagline.en) + area('about.ar', t('aboutAr'), st.about.ar) + area('about.en', t('aboutEn'), st.about.en) + inp('address.ar', t('addrAr'), st.address.ar) + inp('address.en', t('addrEn'), st.address.en) + '</div>';
-    h += '<div class="fld"><label class="f">' + t('logo') + '</label><div class="row wrap-r">' + logoHTML(false) + '<input class="in" style="width:120px" maxlength="2" data-path="logo.letter" data-type="str" placeholder="' + t('logoText') + '" value="' + esc(st.logo.type === 'letter' ? st.logo.value : '') + '"><label class="btn small" style="cursor:pointer">' + t('logoImage') + '<input type="file" accept="image/*" data-logo-file="1" hidden></label>' + (st.logo.type === 'image' ? '<button class="btn small" data-act="logo-clear">' + t('logoClear') + '</button>' : '') + '</div></div></div>';
+    h += '<div class="fld"><label class="f">' + t('logo') + '</label><div class="row wrap-r">' + logoHTML(false) + '<input class="in" style="width:120px" maxlength="2" data-path="logo.letter" data-type="str" placeholder="' + t('logoText') + '" value="' + esc(st.logo.type === 'letter' ? st.logo.value : '') + '"><label class="btn small" style="cursor:pointer">' + t('logoImage') + '<input type="file" accept="image/*" data-logo-file="1" class="yk-visually-hidden"></label>' + (st.logo.type === 'image' ? '<button class="btn small" data-act="logo-clear">' + t('logoClear') + '</button>' : '') + '</div></div></div>';
     h += '<div class="card"><h3>' + t('colors') + '</h3><div class="row wrap-r" style="margin:8px 0">' + PRESETS.map((p, i) => '<button class="sw" data-act="preset" data-i="' + i + '" aria-label="' + t('presets') + ' ' + (i + 1) + '" style="background:' + p[0] + '"><i style="background:' + p[2] + '"></i></button>').join('') + '</div><div class="row wrap-r">' +
       [['accent', 'accent'], ['ink', 'inkC'], ['paper', 'paperC']].map((c) => '<div><label class="f">' + t(c[1]) + '</label><input type="color" data-path="' + c[0] + '" data-type="str" value="' + esc(C.sanitizeColor(st[c[0]], '#000000')) + '"></div>').join('') + '</div></div>';
     h += '<div class="card"><h3>' + t('currencyT') + '</h3><div class="grid3">' + inp('currency.code', t('curCode'), st.currency.code) + inp('currency.symbol.ar', t('curAr'), st.currency.symbol.ar) + inp('currency.symbol.en', t('curEn'), st.currency.symbol.en) + '</div><div class="fld"><label class="f">' + t('curPos') + '</label><select class="in" data-path="currency.position" data-type="str"><option value="after"' + (st.currency.position === 'after' ? ' selected' : '') + '>' + t('posAfter') + '</option><option value="before"' + (st.currency.position === 'before' ? ' selected' : '') + '>' + t('posBefore') + '</option></select></div></div>';
@@ -301,8 +332,8 @@
       '<div class="fld"><label class="f">' + t('pin') + '</label><input class="in" data-path="pin" data-type="str" inputmode="numeric" maxlength="8" autocomplete="off" value="' + esc(st.pin) + '"><div class="hint">' + t('pinNote') + '</div></div></div>';
     h += '<div class="card"><h3>' + t('tplT') + '</h3><p class="hint">' + t('tplNote') + '</p>' + ['confirm', 'remind', 'noshow', 'thanks'].map((k) => '<div class="grid2">' + area('templates.' + k + '.ar', t('tpl_' + k) + ' (ع)', st.templates[k].ar) + area('templates.' + k + '.en', t('tpl_' + k) + ' (EN)', st.templates[k].en) + '</div>').join('') + '</div>';
     h += '<div class="card"><h3>' + t('dataT') + '</h3><div class="row wrap-r">' +
-      '<button class="btn small" data-act="exp-backup">' + t('expBackup') + '</button><label class="btn small" style="cursor:pointer">' + t('impBackup') + '<input type="file" accept="application/json,.json" data-import="backup" hidden></label>' +
-      '<button class="btn small" data-act="exp-brand">' + t('expBrand') + '</button><label class="btn small" style="cursor:pointer">' + t('impBrand') + '<input type="file" accept="application/json,.json" data-import="brand" hidden></label>' +
+      '<button class="btn small" data-act="exp-backup">' + t('expBackup') + '</button><label class="btn small" style="cursor:pointer">' + t('impBackup') + '<input type="file" accept="application/json,.json" data-import="backup" class="yk-visually-hidden"></label>' +
+      '<button class="btn small" data-act="exp-brand">' + t('expBrand') + '</button><label class="btn small" style="cursor:pointer">' + t('impBrand') + '<input type="file" accept="application/json,.json" data-import="brand" class="yk-visually-hidden"></label>' +
       '<button class="btn small" data-act="exp-csv">' + t('expCsv') + '</button>' + (S.demo ? '<button class="btn small" data-act="clear-demo">' + t('demoClear') + '</button>' : '<button class="btn small" data-act="load-demo">' + t('demoLoad') + '</button>') + '<button class="btn small danger" data-act="reset-all">' + t('resetAll') + '</button></div></div>';
     return '<div class="stack">' + h + '</div>';
   }
@@ -324,28 +355,54 @@
     } else if (m.type === 'resched') {
       const d = m.data, b = S.bookings.find((x) => x.id === d.id);
       const tmp = Object.assign({}, S, { bookings: S.bookings.filter((x) => x.id !== d.id) });
-      const slots = C.availableSlots(tmp, { date: d.date, serviceIds: b.serviceIds, staffId: d.staff, now: nowD() });
+      const slots = C.availableSlots(tmp, { date: d.date, serviceIds: b.serviceIds, staffId: d.staff, now: nowD(), duration: b.dur });
       body = '<h3>' + t('resched') + ': ' + esc(b.clientName) + '</h3><div class="grid2"><div class="fld"><label class="f">' + t('pickDay') + '</label><input class="in" type="date" min="' + todayS() + '" data-m="date" value="' + d.date + '"></div><div class="fld"><label class="f">' + t('step2') + '</label><select class="in" data-m="staff"><option value="any">' + t('anyone') + '</option>' + S.staff.filter((p) => C.staffCanDo(p, b.serviceIds)).map((p) => '<option value="' + esc(p.id) + '"' + (d.staff === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></div></div>' +
         (slots.length ? '<div class="slots" style="margin:12px 0">' + slots.map((s) => '<button class="slot" data-act="m-slot" data-t="' + s.start + '" data-s="' + esc(s.staffId) + '" aria-pressed="' + (d.slot === s.start) + '">' + N(s.start) + '</button>').join('') + '</div>' : '<p class="hint">' + t('noSlots') + '</p>') +
         '<div class="row wrap-r"><button class="btn primary" data-act="m-save" ' + (d.slot ? '' : 'disabled') + '>' + t('save') + '</button><button class="btn" data-act="m-close">' + t('close') + '</button></div>';
     }
-    return '<div class="scrim" data-act="m-scrim"><div class="modal" role="dialog" aria-modal="true">' + body + '</div></div>';
+    return '<div class="scrim" data-act="m-scrim"><div class="modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="modal-title">' + body.replace('<h3>', '<h3 id="modal-title">') + '</div></div>';
   }
   const mi = (k, label, val, type) => '<div class="fld"><label class="f">' + label + '</label><input class="in" data-m="' + k + '" ' + (type ? 'type="' + type + '" inputmode="numeric" ' : '') + 'value="' + esc(val) + '"></div>';
 
   // ---------- render ----------
   function render() {
     const y = window.scrollY, ae = document.activeElement, keep = ae && ae.id;
+    const selection = ae && typeof ae.selectionStart === 'number' ? [ae.selectionStart, ae.selectionEnd] : null;
+    const focusKey = (el) => Object.keys(el.dataset).sort().map((k) => k + '=' + el.dataset[k]).join(' ');
+    const previousKey = ae && focusKey(ae);
+    const hadModal = !!$app.querySelector('.modal');
+    const inMain = ae && $app.contains(ae);
     applyTheme();
     let h;
     if (linkError) h = '<div class="wrap"><div class="card pin-card"><h2>7agz</h2><p>' + t('linkBad') + '</p><a class="btn" href="' + esc(location.pathname) + '">OK</a></div></div>';
-    else {
-      h = topBar();
-      if (UI.mode === 'owner' && !linkMode) h += ownerView(); else h += UI.done ? doneView() : bookView();
-    }
-    $app.innerHTML = h + modalHTML();
+    else h = UI.mode === 'owner' && !linkMode ? ownerView() : UI.done ? doneView() : bookView();
+    const warning = storageWarning ? '<p class="banner yk-notice" role="status">' + storageMessage() + '</p>' : '';
+    const demo = !linkMode && (S.demo || S.mixedLegacyDemo) ? '<p class="banner yk-notice">' + words('وضع العرض: توجد بيانات تجريبية أو بيانات قديمة مختلطة على هذا الجهاز.', 'Preview: this browser contains demo or older mixed data.') + '</p>' : '';
+    $app.innerHTML = '<div' + (UI.modal ? ' inert' : '') + '>' + (linkError ? '' : topBar()) + '<main id="main-content" tabindex="-1">' + warning + demo + h + '</main>' + footer() + '</div>' + modalHTML();
+    document.querySelector('.skip').textContent = words('انتقل للمحتوى', 'Skip to content');
+    document.querySelector('.skip').inert = !!UI.modal;
+    $app.querySelectorAll('label.f:not([for])').forEach((label, i) => {
+      const control = label.nextElementSibling;
+      if (control?.matches('input, select, textarea')) {
+        if (!control.id) control.id = 'yk-field-' + i;
+        label.htmlFor = control.id;
+      }
+    });
+    const findFocusable = (root, key) => key && [...root.querySelectorAll('button, input, select, textarea, a[href]')].find((e) => !e.disabled && focusKey(e) === key);
+    let next;
+    if (UI.modal) {
+      const dialog = $app.querySelector('.modal');
+      if (!hadModal) modalOpener = previousKey;
+      next = (hadModal && (keep && document.getElementById(keep) || findFocusable(dialog, previousKey))) || dialog.querySelector('input:not([hidden]), select') || dialog;
+    } else if (hadModal) {
+      next = findFocusable($app, modalOpener) || $app.querySelector('main');
+      modalOpener = null;
+    } else if (inMain) next = (keep && document.getElementById(keep)) || findFocusable($app, previousKey) || $app.querySelector('main');
     window.scrollTo(0, y);
-    if (keep) { const el = document.getElementById(keep); if (el && el.focus) el.focus(); }
+    if (next) {
+      next.focus({ preventScroll: true });
+      if (selection && keep && next.id === keep) next.setSelectionRange(...selection);
+    }
     document.body.dataset.ready = '1';
   }
 
@@ -398,7 +455,6 @@
         const code = C.encodeRequest(input);
         const dateTxt = fmtDate(W.date);
         const text = (lang === 'ar' ? 'حجز جديد في ' + bizName('ar') : 'New booking at ' + bizName('en')) + '\n' + W.name + '\n' + svcNames(W.services) + '\n' + dateTxt + ' ' + W.slot + '\n' + C.money(st, tot.price, lang) + '\n\n' + code;
-        try { localStorage.setItem(GKEY, JSON.stringify({ name: W.name, phone: W.phone })); } catch (e) { /* noop */ }
         UI.done = { request: { serviceIds: W.services.slice(), price: tot.price, start: W.slot, dateTxt, text } };
       } else {
         const risk = C.clientRisk(S, phone);
@@ -414,7 +470,7 @@
       const d = UI.done; let msg = '';
       if (d && d.request) msg = d.request.text;
       else if (d && d.id) { const b = find(d.id); if (b) msg = C.messageFor(S, b, 'confirm', lang); }
-      if (msg) { copyText(msg).then((ok) => { if (ok) toast(t('copied')); }); return 'norender'; }
+      if (msg) { copyText(msg).then((ok) => { toast(ok ? t('copied') : copyError()); }); return 'norender'; }
     },
     ics(el) { const b = find(el.dataset.id); if (b) download('booking-' + b.no + '.ics', C.toICS(S, b, lang), 'text/calendar'); },
     tab(el) { UI.tab = el.dataset.v; window.scrollTo(0, 0); },
@@ -433,16 +489,16 @@
       if (!r) { UI.pasteMsg = t('importBad'); return; }
       const res = C.addBooking(S, r, { status: 'pending', now: nowD() });
       if (!res.ok) { UI.pasteMsg = res.errors.includes('slot') ? t('importTaken') : t('importBad'); return; }
-      save(); UI.paste = ''; UI.pasteMsg = t('importOk'); toast(t('importOk'));
+      const saved = save(); UI.paste = ''; UI.pasteMsg = saved ? t('importOk') : storageMessage(); if (saved) toast(t('importOk'));
     },
     async share() {
       const packed = await C.packSnapshot(C.publicSnapshot(S, nowD()));
       UI.shareLink = location.origin + location.pathname + '#/s/' + packed; render();
     },
-    'copy-link'() { copyText(UI.shareLink, '#share-link').then((ok) => toast(ok ? t('copied') : UI.shareLink.slice(0, 20) + '...')); return 'norender'; },
-    'clear-demo'() { S.bookings = []; S.demo = false; S.seq = 0; save(); },
-    'load-demo'() { C.seedDemo(S, nowD()); save(); },
-    'reset-all'() { if (confirm(t('confirmReset'))) { S = C.defaultState(); localStorage.removeItem(KEY); save(); UI.unlocked = false; lang = S.settings.lang; } },
+    'copy-link'() { copyText(UI.shareLink, '#share-link').then((ok) => toast(ok ? t('copied') : copyError())); return 'norender'; },
+    'clear-demo'() { C.clearDemo(S); if (save() && S.mixedLegacyDemo) toast(words('لم تُحذف السجلات القديمة غير المميزة.', 'Older unlabelled bookings were not removed.')); },
+    'load-demo'() { if (S.bookings.length) { toast(words('استخدم ملف متصفح منفصلًا لتجربة البيانات.', 'Use a separate browser profile to try demo data.')); return; } C.seedDemo(S, nowD()); save(); },
+    'reset-all'() { if (confirm(t('confirmReset'))) { S = configuredDefaults(); storageProtected = false; save(); UI.unlocked = false; lang = S.settings.lang; } },
     'exp-backup'() { download('7agz-backup-' + todayS() + '.json', C.exportBackup(S), 'application/json'); return 'norender'; },
     'exp-brand'() { download('7agz-brand-kit.json', C.exportBrand(S), 'application/json'); return 'norender'; },
     'exp-csv'() { download('bookings-' + todayS() + '.csv', C.bookingsCSV(S, lang), 'text/csv'); return 'norender'; },
@@ -481,12 +537,13 @@
         const b = find(d.id); const r = C.reschedule(S, d.id, d.date, d.slot, d.slotStaff || (d.staff !== 'any' ? d.staff : b.staffId));
         if (!r.ok) { toast(t('cantMove')); return; }
       }
-      save(); UI.modal = null; toast(t('saved'));
+      const saved = save(); UI.modal = null; if (saved) toast(t('saved'));
     }
   };
 
   function onClick(ev) {
     const el = ev.target.closest('[data-act]'); if (!el) return;
+    if (!UI.modal && ['resched', 'svc-new', 'svc-edit', 'staff-new', 'staff-edit'].includes(el.dataset.act)) el.focus({ preventScroll: true });
     let a = el.dataset.act, res;
     if (a.startsWith('status-')) {
       const st = a.slice(7), b = find(el.dataset.id);
@@ -499,14 +556,14 @@
     }
     const fn = acts[a]; if (!fn) return;
     res = fn(el, ev);
-    if (res && typeof res.then === 'function') return;
+    if (res && typeof res.then === 'function') { res.catch(() => toast(t('importFail'))); return; }
     if (res === 'norender') return;
     if (el.tagName === 'A') setTimeout(render, 80); else render();
   }
 
   function onInput(ev) {
     const el = ev.target, W = UI.wiz;
-    if (el.dataset.bind && W) { W[el.dataset.bind] = el.value; if (W.errors && W.errors[el.dataset.bind]) { delete W.errors[el.dataset.bind]; el.classList.remove('err'); } }
+    if (el.dataset.bind && W) { W[el.dataset.bind] = el.value; if (W.errors && W.errors[el.dataset.bind]) { delete W.errors[el.dataset.bind]; el.classList.remove('err'); el.removeAttribute('aria-invalid'); } }
     else if (el.dataset.bindSearch) { UI.search = el.value; render(); }
     else if (el.dataset.bindPaste) UI.paste = el.value;
     else if (el.dataset.m && UI.modal) {
@@ -534,16 +591,17 @@
       else if (ty === 'num') { const lim = { step: [5, 240], lead: [0, 10080], advanceDays: [1, 45], cancelHours: [0, 720], reminderHours: [1, 168], riskNoShows: [1, 20], depositAmount: [0, 1e6] }[p]; setPath(st, p, lim ? Math.min(lim[1], Math.max(lim[0], v)) : v); }
       else setPath(st, p, v);
       if (p === 'lang') { lang = v; try { localStorage.setItem(LKEY, lang); } catch (e) { /* noop */ } }
-      save(); toast(t('saved')); render();
+      if (save()) toast(t('saved')); render();
     }
   }
 
   function readLogo(file) {
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type) || file.size > 5_000_000) { toast(t('importFail')); return; }
     const img = new Image(), url = URL.createObjectURL(file);
     img.onload = () => {
       const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
       const s = Math.min(img.width, img.height); x.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 128, 128);
-      S.settings.logo = { type: 'image', value: c.toDataURL('image/png') }; URL.revokeObjectURL(url); save(); render(); toast(t('saved'));
+      S.settings.logo = { type: 'image', value: c.toDataURL('image/png') }; URL.revokeObjectURL(url); const saved = save(); render(); if (saved) toast(t('saved'));
     };
     img.onerror = () => { URL.revokeObjectURL(url); toast(t('importFail')); };
     img.src = url;
@@ -554,16 +612,29 @@
       const txt = String(fr.result);
       if (kind === 'backup') { const r = C.importBackup(txt); if (!r.ok) { toast(t('importFail')); return; } if (!confirm(t('confirmRestore'))) return; S = r.state; }
       else { const r = C.importBrand(S, txt); if (!r.ok) { toast(t('importFail')); return; } }
-      lang = S.settings.lang || lang; save(); render(); toast(t('importDone'));
+      lang = S.settings.lang || lang; const saved = save(); render(); if (saved) toast(t('importDone'));
     };
+    fr.onerror = () => toast(t('importFail'));
+    if (file.size > 10_000_000) { toast(t('importFail')); return; }
     fr.readAsText(file);
   }
 
-  function onKey(ev) { if (ev.key === 'Enter' && ev.target.dataset && ev.target.dataset.enter === 'pin') { acts.pin(); render(); } if (ev.key === 'Escape' && UI.modal) { UI.modal = null; render(); } }
+  function onKey(ev) {
+    if (ev.key === 'Enter' && ev.target.dataset?.enter === 'pin') { acts.pin(); render(); }
+    if (!UI.modal) return;
+    if (ev.key === 'Escape') { ev.preventDefault(); UI.modal = null; render(); return; }
+    if (ev.key !== 'Tab') return;
+    const dialog = $app.querySelector('.modal');
+    const stops = [...dialog.querySelectorAll('button, input, select, textarea, a[href]')].filter((el) => !el.disabled && el.getClientRects().length);
+    const first = stops[0], last = stops.at(-1), current = document.activeElement;
+    if (!first || current === dialog || (ev.shiftKey ? current === first : current === last)) {
+      ev.preventDefault(); (ev.shiftKey ? last || dialog : first || dialog).focus();
+    }
+  }
 
   // ---------- boot ----------
   async function boot() {
-    try { lang = localStorage.getItem(LKEY) || ''; } catch (e) { lang = ''; }
+    try { lang = localStorage.getItem(LKEY) || ''; localStorage.removeItem(GKEY); } catch { /* Storage may be blocked */ }
     const h = location.hash || '';
     if (h.startsWith('#/s/')) {
       linkMode = true;
@@ -575,6 +646,7 @@
     UI.wiz = freshWiz();
     document.addEventListener('click', onClick); document.addEventListener('input', onInput); document.addEventListener('change', onChange); document.addEventListener('keydown', onKey);
     render();
+    scheme.addEventListener('change', applyTheme);
     if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
   }
   boot();

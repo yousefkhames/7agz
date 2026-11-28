@@ -159,3 +159,33 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
   .wrap { padding: 0; max-width: none; }
   .ticket { box-shadow: none; margin: 0; break-inside: avoid; }
 }
+
+/* YK kit layer: logical spacing, stable focus and readable light/dark surfaces. */
+:root { color-scheme: light; --yk-step: .5rem; --yk-surface: var(--paper); }
+:root[data-yk-mode="dark"] { color-scheme: dark; --ok: #86efac; --warn: #fcd34d; --bad: #fda4af; }
+:root { --card: var(--yk-surface); --soft: var(--ink); --tint: color-mix(in srgb, var(--accent) 9%, var(--paper)); }
+.in, .msgbox, .svc .tick, input[type=color] { background: var(--paper); }
+.in.err { background: var(--yk-surface); }
+.tag:is(.confirmed,.pending,.arrived,.done,.noshow,.cancelled,.risk_high,.risk_medium,.risk_low),
+.banner, .btn.danger { color: #0B0B0F; }
+.yk-credit { display: inline-flex; align-items: center; gap: var(--yk-step); font-size: .875rem; }
+.yk-credit img { display: block; inline-size: 24px; block-size: 24px; flex: none; }
+.hero .yk-credit { margin-block-start: var(--yk-step); }
+.hero > div { min-inline-size: 0; overflow-wrap: anywhere; }
+.yk-footer { text-align: center; padding: 0 1rem calc(6rem + env(safe-area-inset-bottom)); }
+.yk-footer p { margin-block: 0 .75rem; }
+.yk-notice { max-inline-size: 46rem; margin: .75rem auto; padding: .75rem 1rem; }
+.yk-visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:where(button, a, input, textarea, select):focus-visible, label.btn:focus-within {
+  outline: 2px solid var(--ink); outline-offset: 3px; box-shadow: 0 0 0 3px var(--paper);
+}
+.seg button:focus-visible, .nav button:focus-visible { outline-offset: -4px; outline-color: currentColor; }
+.skip:focus { color: #0B0B0F; }
+.pill-btn, .seg button, .chip, .btn.small, .nav button { min-block-size: 44px; }
+#main-content { scroll-margin-block-start: 5rem; }
+@media (max-width: 420px) { .top-in { gap: 6px; padding-inline: 8px; } .seg button, .pill-btn { padding-inline: 7px; } }
+@media print {
+  .yk-footer, .yk-notice { display: none !important; }
+  :root[data-yk-mode] { color-scheme: light; }
+  .ticket { color: #000; background: #fff; }
+}

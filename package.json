@@ -5,8 +5,8 @@
   "license": "MIT",
   "private": true,
   "scripts": {
-    "test": "node --test tests/core.test.js && node tests/e2e.test.js",
-    "test:unit": "node --test tests/core.test.js",
+    "test": "node --test tests/core.test.js tests/review.test.js && node tests/e2e.test.js",
+    "test:unit": "node --test tests/core.test.js tests/review.test.js",
     "test:e2e": "node tests/e2e.test.js",
     "serve": "node -e \"require('./tests/cdp.js').serve(8080).then(()=>console.log('http://localhost:8080'))\"",
     "shots": "node tests/shots.js docs"

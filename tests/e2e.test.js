@@ -259,6 +259,39 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const st = await ls('7agz.v1'); assert.equal(st.bookings.length, 0); assert.equal(st.settings.pin, ''); assert.match(st.settings.name, /النخلة/);
   });
 
+  await step('YK credits, system dark mode, keyboard dialog and search focus', async () => {
+    await b.click('[data-act=mode][data-v=book]');
+    assert.equal(await b.eval("document.querySelectorAll('.yk-credit').length"), 2);
+    assert.equal(await b.eval("document.querySelector('footer .yk-credit').textContent"), 'من تطوير يوسف خميس');
+    await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+    await b.waitFor("document.documentElement.dataset.ykMode === 'dark'");
+    await b.click('[data-act=lang]');
+    assert.equal(await b.eval("document.querySelector('footer .yk-credit').textContent"), 'By Yousef Khames');
+    await b.click('[data-act=mode][data-v=owner]');
+    await b.click('[data-act=tab][data-v=clients]'); await b.type('#client-search', 'Synthetic');
+    assert.equal(await b.eval('document.activeElement.id'), 'client-search');
+    await b.click('[data-act=tab][data-v=setup]'); await b.click('[data-act=sub][data-v=services]');
+    await b.click('[data-act=svc-new]');
+    assert.equal(await b.eval("document.activeElement.dataset.m"), 'nameAr');
+    assert.ok(await b.eval("document.querySelector('.modal').getAttribute('aria-labelledby') === 'modal-title' && document.querySelector('#app > div').inert"));
+    await b.eval("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+    assert.equal(await b.eval('document.activeElement.dataset.act'), 'svc-new');
+  });
+
+  await step('offline reload retains the theme and author asset', async () => {
+    await b.eval('navigator.serviceWorker.ready.then(()=>1)');
+    await b.waitFor('navigator.serviceWorker.controller');
+    await b.send('Network.enable');
+    await b.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+    try {
+      await b.goto(URL0);
+      await b.waitFor("document.querySelector('footer img')?.naturalWidth > 0");
+      assert.equal(await b.eval('typeof KitTheme.palette'), 'function');
+    } finally {
+      await b.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    }
+  });
+
   console.log('\n' + pass + ' browser steps passed' + (b.logs.length ? '\nconsole errors: ' + b.logs.join(' | ') : ''));
   if (b.logs.length) process.exitCode = 1;
   await b.close(); if (srv) srv.close();

@@ -143,9 +143,9 @@
   }
 
   /** Returns [{start:'HH:MM', staffId}] for the date. staffId 'any' picks the first free person. */
-  function availableSlots(state, { date, serviceIds, staffId, now }) {
+  function availableSlots(state, { date, serviceIds, staffId, now, duration }) {
     const out = [];
-    const { dur } = totals(state, serviceIds);
+    const dur = duration ?? totals(state, serviceIds).dur;
     if (!dur || !serviceIds.length) return out;
     const settings = state.settings;
     const w = dayWindow(settings, date);
@@ -168,13 +168,15 @@
     const errors = [];
     if (!b.clientName || !String(b.clientName).trim()) errors.push('name');
     if (!validPhone(b.phone)) errors.push('phone');
-    if (!b.serviceIds || !b.serviceIds.length) errors.push('service');
+    const ids = b.serviceIds;
+    if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length ||
+        ids.some((id) => !state.services.some((s) => s.id === id && (ignoreId || s.active !== false)))) errors.push('service');
     if (!isValidDate(b.date)) errors.push('date');
     if (!isValidTime(b.start)) errors.push('time');
     const person = state.staff.find((p) => p.id === b.staffId);
-    if (!person) errors.push('staff');
+    if (!person || (Array.isArray(ids) && !staffCanDo(person, ids))) errors.push('staff');
     if (!errors.length) {
-      const { dur } = totals(state, b.serviceIds);
+      const dur = ignoreId && Number.isFinite(b.dur) ? b.dur : totals(state, ids).dur;
       if (!staffFree(state, person, b.date, toMin(b.start), dur, ignoreId)) errors.push('slot');
     }
     return errors;
@@ -337,15 +339,15 @@
   // ---------- CSV ----------
   function csvCell(v) {
     let s = String(v == null ? '' : v);
-    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // spreadsheet formula guard
+    if (/^[\t\r\n]|^\s*[=+\-@]/.test(s)) s = "'" + s; // spreadsheet formula guard
     return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
   function bookingsCSV(state, lang) {
-    const head = ['no', 'date', 'start', 'duration_min', 'client', 'phone', 'services', 'staff', 'price', 'status', 'notes'];
+    const head = ['no', 'date', 'start', 'duration_min', 'client', 'phone', 'services', 'staff', 'price', 'status', 'notes', 'data_scope'];
     const rows = state.bookings.slice().sort((a, b) => (a.date + a.start < b.date + b.start ? -1 : 1)).map((b) => {
       const names = b.serviceIds.map((id) => { const s = state.services.find((x) => x.id === id); return s ? serviceName(s, lang) : id; }).join(' + ');
       const p = state.staff.find((x) => x.id === b.staffId);
-      return [b.no, b.date, b.start, b.dur, b.clientName, b.phone, names, p ? p.name : '', b.price, b.status, b.notes];
+      return [b.no, b.date, b.start, b.dur, b.clientName, b.phone, names, p ? p.name : '', b.price, b.status, b.notes, b.demo ? 'demo' : state.mixedLegacyDemo ? 'unclassified' : 'local'];
     });
     return '\ufeff' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
   }
@@ -413,11 +415,12 @@
     return '7AGZ:' + b64u.enc(JSON.stringify({ n: req.clientName, p: req.phone, s: req.serviceIds, st: req.staffId, d: req.date, t: req.start, x: req.notes || '' }));
   }
   function decodeRequest(text) {
-    const m = /7AGZ:([A-Za-z0-9_-]+)/.exec(String(text || ''));
-    if (!m) return null;
+    if (typeof text !== 'string' || text.length > 24_000) return null;
+    const m = /7AGZ:([A-Za-z0-9_-]+)/.exec(text);
+    if (!m || m[1].length > 8192) return null;
     try {
       const o = JSON.parse(b64u.dec(m[1]));
-      if (!o || typeof o.n !== 'string' || !Array.isArray(o.s)) return null;
+      if (!o || typeof o.n !== 'string' || !Array.isArray(o.s) || o.s.length > 100) return null;
       return { clientName: o.n.slice(0, 80), phone: String(o.p || '').replace(/\D/g, ''), serviceIds: o.s.map(String), staffId: String(o.st || ''), date: String(o.d || ''), start: String(o.t || ''), notes: String(o.x || '').slice(0, 300) };
     } catch (e) { return null; }
   }
@@ -512,7 +515,7 @@
         serviceIds, staffId: String(b.staffId == null ? '' : b.staffId), date: b.date, start: b.start, dur: num(b.dur, 1, 1440, 30), price: num(b.price, 0, 1e9, 0),
         status: b.status, notes: txt(b.notes, 300, ''), createdAt: num(b.createdAt, 0, 8.64e15, 0),
         clientConfirmed: !!b.clientConfirmed, remindedAt: num(b.remindedAt, 0, 8.64e15, null), confirmSentAt: num(b.confirmSentAt, 0, 8.64e15, null),
-        depositPaid: !!b.depositPaid, depositAsked: !!b.depositAsked
+        depositPaid: !!b.depositPaid, depositAsked: !!b.depositAsked, ...(b.demo === true ? { demo: true } : {})
       });
     });
     return out;
@@ -526,6 +529,8 @@
     const maxNo = bookings.reduce((m, b) => Math.max(m, b.no), 0);
     const out = { v: 1, settings: sanitizeSettings(r.settings), services, staff, bookings, seq: Math.max(maxNo, Math.round(num(r.seq, 0, 1e9, 0))) };
     if (r.demo === true) out.demo = true;
+    if (r.mixedLegacyDemo === true || (r.demo === true && r.demoTagged !== true)) out.mixedLegacyDemo = true;
+    if (r.demoTagged === true) out.demoTagged = true;
     return out;
   }
 
@@ -544,7 +549,9 @@
   function importBackup(text) {
     let o;
     try { o = JSON.parse(text); } catch (e) { return { ok: false, error: 'json' }; }
+    if (o && o.app === '7agz' && o.version !== undefined && o.version !== 1) return { ok: false, error: 'version' };
     const st = o && o.app === '7agz' ? o.state : o;
+    if (st && st.v !== undefined && st.v !== 1) return { ok: false, error: 'version' };
     if (!st || typeof st !== 'object' || !st.settings || typeof st.settings !== 'object' || !Array.isArray(st.services) || !Array.isArray(st.staff) || !Array.isArray(st.bookings)) return { ok: false, error: 'lists missing' };
     const merged = sanitizeState(st);
     if (!merged.services.length) return { ok: false, error: 'bad service' };
@@ -559,7 +566,7 @@
   }
   function importBrand(state, text) {
     let o; try { o = JSON.parse(text); } catch (e) { return { ok: false, error: 'json' }; }
-    if (!o || o.app !== '7agz-brand' || !o.settings || !Array.isArray(o.services)) return { ok: false, error: 'format' };
+    if (!o || o.app !== '7agz-brand' || (o.version !== undefined && o.version !== 1) || !o.settings || !Array.isArray(o.services)) return { ok: false, error: 'format' };
     const pin = state.settings.pin;
     const services = sanitizeServices(o.services);
     if (!services.length) return { ok: false, error: 'bad service' };
@@ -603,6 +610,7 @@
         const r = addBooking(state, { clientName: who[1], phone: who[2], serviceIds: svc[(n + k * 2) % svc.length], staffId, date, start: times[(n * 3 + k * 2) % times.length] }, { now });
         if (!r.ok) continue;
         const b = r.booking;
+        b.demo = true;
         if (date < today) {
           const roll = (n * 13 + k * 5) % 10;
           b.status = who[2] === '201112223344' && roll < 6 ? 'noshow' : roll === 0 ? 'cancelled' : roll === 1 && who[2] !== '201112223344' ? 'noshow' : 'done';
@@ -614,10 +622,18 @@
       }
     }
     state.demo = true;
+    state.demoTagged = true;
+    return state;
+  }
+
+  function clearDemo(state) {
+    state.bookings = state.bookings.filter((b) => b.demo !== true);
+    state.demo = false;
     return state;
   }
 
   const api = {
+    clearDemo,
     pad, toMin, fromMin, dateStr, parseDate, addDays, weekday, isValidDate, isValidTime, stamp, uid,
     defaultState, defaultHours, DEFAULT_TEMPLATES, normalizePhone, validPhone, shopPhoneOk, serviceName, totals, staffCanDo,
     dayWindow, staffFree, availableSlots, checkBooking, addBooking, setStatus, reschedule, STATUSES,
